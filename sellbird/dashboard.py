@@ -4685,11 +4685,22 @@ class DashboardSetupError(Exception):
 
 
 def _check_loopback_bind(host: str) -> str:
-    """The host to bind, which must be a loopback address. The dashboard has
-    no remote-access mode: from another machine, use an SSH tunnel."""
+    """The host to bind, which must be a loopback address. From another
+    machine, use an SSH tunnel. The one exception: with SELLBIRD_PUBLIC_URL
+    set (a reverse proxy such as Coolify's, docs/coolify.md) it may be an IP
+    address, so the proxy can reach the container; requests must still name
+    that public host or loopback, and carry the token."""
+    if auth.PUBLIC_ERROR:
+        raise DashboardSetupError(auth.PUBLIC_ERROR)
     name = (host or "").strip().lower()
     if name.startswith("[") and name.endswith("]"):
         name = name[1:-1]
+    if auth.PUBLIC is not None and not auth.is_loopback(name):
+        try:
+            ipaddress.ip_address(name)
+            return name
+        except ValueError:
+            pass
     if not auth.is_loopback(name):
         raise DashboardSetupError(
             f"Refusing to listen on {host!r}: the dashboard only listens on this machine "
@@ -4703,6 +4714,8 @@ def dashboard_url(host: str = "127.0.0.1", port: int = 5555) -> str:
     never send to the server (so it stays out of logs and Referer); the
     page moves it to sessionStorage and strips it from the address bar."""
     name = _check_loopback_bind(host)
+    if auth.PUBLIC is not None:
+        return f"{auth.PUBLIC.origin}/#token={token_store.get()}"
     try:
         if ipaddress.ip_address(name).version == 6:
             name = f"[{name}]"
@@ -4756,7 +4769,8 @@ def build_app(*, guard: Middleware | None = None, routers: Sequence[APIRouter] =
 
 
 def start_dashboard(host: str = "127.0.0.1", port: int = 5555):
-    """Start the dashboard server (loopback only, token required)."""
+    """Start the dashboard server (loopback only unless SELLBIRD_PUBLIC_URL
+    is set; token required either way)."""
     import uvicorn
 
     try:
@@ -4772,7 +4786,9 @@ def start_dashboard(host: str = "127.0.0.1", port: int = 5555):
         print("  Windows: the token file is protected by your folder's permissions,")
         print("  not POSIX file modes.\n")
     from sellbird import dashboard_instance
-    dashboard_instance.write(DB_PATH.parent, host=bind, port=port, instance=INSTANCE_ID)
+    # Local clients (the MCP server) always come in over loopback.
+    local = bind if auth.is_loopback(bind) else ("::1" if ":" in bind else "127.0.0.1")
+    dashboard_instance.write(DB_PATH.parent, host=local, port=port, instance=INSTANCE_ID)
     try:
         uvicorn.run(app, host=bind, port=port, log_level="warning",
                     proxy_headers=False, server_header=False, date_header=False)

@@ -154,7 +154,7 @@ sellbird dashboard          # prints a private link to http://127.0.0.1:5555
 sellbird run
 ```
 
-On Linux you can also [run it with Docker](docs/docker.md).
+On Linux you can also [run it with Docker](docs/docker.md), or on your own server with [Coolify](docs/coolify.md).
 
 ### Connect your agent
 
@@ -243,7 +243,7 @@ database, the logs and the dashboard token.
 | [Inbound leads](docs/inbound-leads.md) · [Texting](docs/texting.md) · [Mentions](docs/mentions.md) · [Social](docs/social.md) · [Events](docs/events.md) | Leads from your forms, consent-first texts, brand mentions, social playbooks and webhooks |
 | [Legal and deliverability](docs/deliverability.md) | The rules you're sending under, and warmup |
 | [Microsoft 365](docs/microsoft365.md) · [Precleared](docs/precleared.md) | Provider setup guides |
-| [Docker](docs/docker.md) · [Troubleshooting](docs/troubleshooting.md) · [Roadmap](docs/roadmap.md) | Running, fixing and what's next |
+| [Docker](docs/docker.md) · [Coolify](docs/coolify.md) · [Troubleshooting](docs/troubleshooting.md) · [Roadmap](docs/roadmap.md) | Running, fixing and what's next |
 
 ## Contributing
 

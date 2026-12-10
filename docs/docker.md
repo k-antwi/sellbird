@@ -4,7 +4,8 @@ Docker Compose runs the dashboard; start and stop the heartbeat from its
 Actions card. Host networking preserves the dashboard's loopback-only bind at
 `127.0.0.1:5555`. This Compose setup supports native Linux; use the pip install
 above on macOS or Windows. On a remote Linux host, reach the dashboard through
-an SSH tunnel rather than exposing its port to the network.
+an SSH tunnel rather than exposing its port to the network, or deploy with
+[Coolify](coolify.md), which puts the dashboard behind an https address.
 
 ```bash
 git clone https://github.com/ethanplusai/sellbird.git

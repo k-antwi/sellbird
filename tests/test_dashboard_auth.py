@@ -881,3 +881,75 @@ def test_app_js_only_talks_to_the_api_through_authfetch():
     assert "localStorage.setItem('sellbird-dashboard" not in app
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert "downloadCsv('/api/export/prospects.csv'" in html
+
+
+# ── Public address behind a reverse proxy (SELLBIRD_PUBLIC_URL, docs/coolify.md) ──
+
+PUBLIC_ORIGIN = "https://sellbird.example.com"
+
+
+@pytest.fixture
+def public(env, monkeypatch):
+    monkeypatch.setattr(auth, "PUBLIC", auth.parse_public_url(PUBLIC_ORIGIN))
+    monkeypatch.setattr(auth, "PUBLIC_ERROR", "")
+    return auth.PUBLIC
+
+
+@pytest.mark.parametrize("value", [
+    "http://sellbird.example.com", "https://sellbird.example.com/app", "https://user@x.example.com",
+    "https://x.example.com/?a=1", "https://x.example.com/#t", "https://127.0.0.1", "https://localhost",
+    "ftp://x.example.com", "sellbird.example.com", "https://",
+])
+def test_public_url_must_be_plain_https(value):
+    with pytest.raises(auth.PublicURLError):
+        auth.parse_public_url(value)
+
+
+def test_public_url_parses():
+    assert auth.parse_public_url("") is None
+    got = auth.parse_public_url(" https://Sellbird.Example.com/ ")
+    assert got == (PUBLIC_ORIGIN, "sellbird.example.com")
+
+
+def test_public_host_is_accepted_with_token_only(public, env):
+    with TestClient(dash.app, base_url=PUBLIC_ORIGIN) as c:
+        assert c.get("/api/companies").status_code == 401
+        r = c.get("/api/companies", headers={"Authorization": f"Bearer {env['token']}",
+                                             "Origin": PUBLIC_ORIGIN, "Sec-Fetch-Site": "same-origin"})
+        assert r.status_code == 200
+        # Plain http to the public name is another origin.
+        r = c.get("/api/companies", headers={"Authorization": f"Bearer {env['token']}",
+                                             "Origin": "http://sellbird.example.com"})
+        assert r.status_code == 403
+        for host in ("evil.example", "sellbird.example.com.evil.example"):
+            r = c.get("/api/companies", headers={"Host": host,
+                                                 "Authorization": f"Bearer {env['token']}"})
+            assert r.status_code == 400, host
+
+
+def test_public_url_unset_still_refuses_that_host(env, monkeypatch):
+    monkeypatch.setattr(auth, "PUBLIC", None)
+    with TestClient(dash.app, base_url=PUBLIC_ORIGIN) as c:
+        r = c.get("/api/companies", headers={"Authorization": f"Bearer {env['token']}"})
+        assert r.status_code == 400
+
+
+def test_public_url_allows_ip_bind_and_prints_public_link(public, env, monkeypatch, capsys):
+    import json
+    import uvicorn
+    calls = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **k: calls.append(k))
+    dash.start_dashboard(host="0.0.0.0", port=5555)
+    assert f"{PUBLIC_ORIGIN}/#token={env['token']}" in capsys.readouterr().out
+    assert calls[0]["host"] == "0.0.0.0" and calls[0]["proxy_headers"] is False
+    with pytest.raises(dash.DashboardSetupError):
+        dash.start_dashboard(host="example.com", port=5555)
+
+
+def test_bad_public_url_refuses_to_start(env, monkeypatch):
+    import uvicorn
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: pytest.fail("must not start"))
+    monkeypatch.setattr(auth, "PUBLIC", None)
+    monkeypatch.setattr(auth, "PUBLIC_ERROR", "SELLBIRD_PUBLIC_URL must be https")
+    with pytest.raises(dash.DashboardSetupError, match="SELLBIRD_PUBLIC_URL"):
+        dash.start_dashboard(host="127.0.0.1", port=5555)
