@@ -26,14 +26,20 @@ ARG SELLBIRD_GID=1000
 RUN test "$SELLBIRD_UID" -gt 0 && test "$SELLBIRD_GID" -gt 0 \
     && groupadd --gid "$SELLBIRD_GID" sellbird \
     && useradd --create-home --uid "$SELLBIRD_UID" --gid "$SELLBIRD_GID" sellbird \
-    && mkdir -p /app/data \
-    && chown -R sellbird:sellbird /app /ms-playwright
+    && mkdir -p /app/data /data /home/sellbird/.claude \
+    && chown -R sellbird:sellbird /app /data /home/sellbird/.claude /ms-playwright
 
 # Copy project (config/prompts are typically bind-mounted over these at runtime)
 COPY --chown=sellbird:sellbird sellbird/ sellbird/
 COPY --chown=sellbird:sellbird prompts/ prompts/
 COPY --chown=sellbird:sellbird skills/ skills/
 COPY --chown=sellbird:sellbird sellbird.yaml .
+
+# Shipped defaults, copied into an empty home on first run (sellbird/home.py).
+# Used when SELLBIRD_HOME points at a volume instead of /app (Coolify: /data).
+COPY sellbird.yaml .env.example /usr/local/share/sellbird/
+COPY prompts/ /usr/local/share/sellbird/prompts/
+COPY skills/ /usr/local/share/sellbird/skills/
 
 USER sellbird
 ENV PATH="/home/sellbird/.local/bin:${PATH}"

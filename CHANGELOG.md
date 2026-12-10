@@ -7,6 +7,13 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Deploy on Coolify.** `docker-compose.coolify.yml` runs Sellbird behind
+  Coolify's proxy, with config, knowledge and data in a volume. The dashboard
+  answers to one https address when `SELLBIRD_PUBLIC_URL` is set, and still
+  needs its token. See docs/coolify.md.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading

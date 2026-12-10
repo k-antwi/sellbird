@@ -8,7 +8,11 @@ every request passes, in order:
 1. Host: one Host header naming a loopback address (``localhost``,
    127.0.0.0/8, ``[::1]``) with an optional port. Anything else, including a
    rebinding name that resolves to 127.0.0.1, is refused before the token is
-   looked at.
+   looked at. The one exception is opt-in: behind a reverse proxy (Coolify,
+   docs/coolify.md), ``SELLBIRD_PUBLIC_URL`` names one https address whose
+   host is also accepted, and whose origin then counts as this origin. It is
+   read once, from the process environment at start, so nothing written to
+   .env later can widen it. The token is still required.
 2. Browser provenance: a request carrying ``Origin`` must come from exactly
    this origin, and ``Sec-Fetch-Site`` must be ``same-origin`` or ``none``.
    (A top-level navigation to ``/`` is the one exception: the shell carries
@@ -56,6 +60,7 @@ import stat
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43,128}")
 _PORT_RE = re.compile(r":[0-9]{1,5}")
@@ -291,6 +296,54 @@ def is_loopback(host: str) -> bool:
         return False
 
 
+# ── Public address behind a reverse proxy (opt-in) ──
+
+PUBLIC_URL_ENV = "SELLBIRD_PUBLIC_URL"
+
+
+class PublicURLError(ValueError):
+    """SELLBIRD_PUBLIC_URL is set but isn't one plain https address."""
+
+
+class PublicURL(NamedTuple):
+    origin: str     # https://sellbird.example.com
+    host: str       # sellbird.example.com
+
+
+def parse_public_url(value: str) -> PublicURL | None:
+    """The public address, or None when unset. Only https, no path or query:
+    the token must never cross the network in clear text."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    from urllib.parse import urlsplit
+    problem = (f"{PUBLIC_URL_ENV} must be a plain https address such as "
+               f"https://sellbird.example.com, not {value!r}.")
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        raise PublicURLError(problem) from None
+    if (parts.scheme.lower() != "https" or parts.username or parts.password
+            or parts.query or parts.fragment or parts.path not in ("", "/")):
+        raise PublicURLError(problem)
+    host = parse_host(parts.netloc)
+    if host is None or is_loopback(host):
+        raise PublicURLError(problem)
+    return PublicURL(origin=f"https://{parts.netloc.lower()}", host=host)
+
+
+def _public_from_env() -> tuple[PublicURL | None, str]:
+    try:
+        return parse_public_url(os.environ.get(PUBLIC_URL_ENV, "")), ""
+    except PublicURLError as e:
+        return None, str(e)
+
+
+# Read once, at import: a bad value leaves the dashboard loopback-only (and
+# start_dashboard refuses to start, saying why).
+PUBLIC, PUBLIC_ERROR = _public_from_env()
+
+
 # ── Sign-in links for the agent's browser pane ──
 #
 # The coding agent can open the dashboard in its app's built-in browser pane
@@ -497,10 +550,12 @@ class DashboardGuard:
         # 1. Host, before anything else.
         hosts = headers.get("host", [])
         host = parse_host(hosts[0]) if len(hosts) == 1 else None
-        if host is None or not is_loopback(host):
+        public = PUBLIC if (PUBLIC is not None and host == PUBLIC.host) else None
+        if host is None or not (is_loopback(host) or public):
             return await deny(400, "bad_host",
                               "This dashboard only answers to localhost / 127.0.0.1.")
         host_header = hosts[0].lower()
+        this_origin = public.origin if public else f"http://{host_header}"
 
         # A card's click (CARD_NAV_PATH): its own rules, a pass in the body
         # instead of a token. Nothing else is reachable this way.
@@ -525,19 +580,19 @@ class DashboardGuard:
             return await self.app(scope, receive, send_card)
 
         # 2. Browser provenance.
-        public = is_public_path(method, path)
+        public_path = is_public_path(method, path)
         navigation = (method in ("GET", "HEAD") and path == "/"
                       and headers.get("sec-fetch-mode", [""])[0] == "navigate"
                       and headers.get("sec-fetch-dest", [""])[0] == "document")
         origins = headers.get("origin", [])
-        if origins and (len(origins) != 1 or origins[0].lower() != f"http://{host_header}"):
+        if origins and (len(origins) != 1 or origins[0].lower() != this_origin):
             if not navigation:
                 return await deny(403, "cross_origin", "Cross-origin requests are refused.")
         site = headers.get("sec-fetch-site", [])
         if site and site[0].lower() not in ("same-origin", "none") and not navigation:
             return await deny(403, "cross_origin", "Cross-site requests are refused.")
 
-        if public:
+        if public_path:
             return await self.app(scope, receive, send_secured)
 
         # A pane's sign-in code is swapped here, with no token yet. Host and

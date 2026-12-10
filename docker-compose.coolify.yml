@@ -1,0 +1,39 @@
+# Coolify (Docker Compose build pack). See docs/coolify.md.
+#
+# Unlike docker-compose.yml (host networking, loopback only), this sits behind
+# Coolify's proxy: the dashboard listens on the container network and answers
+# only to SELLBIRD_PUBLIC_URL (https) or loopback, and every API call still
+# needs the dashboard token. Config, knowledge and data live in the volume at
+# /data; the code comes from the image, so redeploys never touch them.
+services:
+  sellbird:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["dashboard", "--host", "0.0.0.0", "--port", "5555"]
+    expose:
+      - "5555"
+    environment:
+      # Coolify routes the domain set on this service to port 5555.
+      - SERVICE_FQDN_SELLBIRD_5555
+      # The exact https address you open the dashboard at.
+      - SELLBIRD_PUBLIC_URL=${SELLBIRD_PUBLIC_URL:?Set to the https address of this service}
+      - SELLBIRD_HOME=/data
+      # Optional: a long-lived token from `claude setup-token`, instead of
+      # signing in once from Coolify's terminal (`claude` then /login).
+      - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}
+      - TZ=${TZ:-UTC}
+    volumes:
+      - sellbird-data:/data
+      - sellbird-claude:/home/sellbird/.claude
+    restart: unless-stopped
+    init: true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  sellbird-data:
+  sellbird-claude:

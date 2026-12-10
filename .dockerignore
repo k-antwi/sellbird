@@ -4,6 +4,7 @@
 !Dockerfile
 !requirements.txt
 !sellbird.yaml
+!.env.example
 !sellbird/
 !sellbird/**
 !prompts/
