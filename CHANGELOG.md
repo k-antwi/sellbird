@@ -16,6 +16,9 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **The Docker image builds again.** Playwright 1.66's bundled Node driver
+  needs `libatomic1`, which the slim Python image lacks, so `playwright
+  install` failed with exit code 127. The image now installs it.
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new
